@@ -7,10 +7,13 @@ python -m src.exe.run_model.bm_1.double_price_step
 python -m src.exe.run_model.wm_4.double_price_step
 ```
 
-Each runs a 24-hour profile with a **neutral price U=0**, a **drop to
-U=-1 at hour 1**, and an **increase to U=+1 at hour 12**. The baseline
-electricity demand is fixed at 0.5. No parameter fitting and no external
-data are used.
+Each runs a 24-hour profile. BM1/IM uses its native normalized
+price `U in [0,1]`, starting at **0.5**, dropping to **0** at hour 1,
+and increasing to **1** at hour 12. WM4/ARM uses its signed normalized
+price `U in [-1,1]`, starting at **0**, dropping to **-1** at hour 1,
+and increasing to **+1** at hour 12. In both models, the statistical
+baseline demand is fixed at 0.5. No parameter fitting or external
+data is involved.
 
 Both generate a common visual style matching the uploaded reference:
 gray dashed step price (right axis), orange dotted baseline, thick blue
@@ -24,8 +27,10 @@ Adjust the schedule or simulation resolution with
 
 **Fixed BM1 parameters**: alpha=3, beta=3, response-k=1.8, Xi=0.6,
 C=5 hours, sigma_x=sqrt(0.18) ≈ 0.4243 /sqrt(hour), sigma_y=0.02.
-BM1 maps the signed price from the plot to its own domain
-`U_BM1=(U+1)/2`. Process trajectories use the model's response/demand
+BM1 uses these price values **directly**, without any signed-price
+conversion. The plotted right axis ranges from 0 to 1, and its CSV
+includes `price` and `model_price` rather than `signed_price`.
+Process trajectories use the model's response/demand
 functions and projected Euler--Maruyama with time in hours. The mean
 and band are Monte Carlo estimates; the band additionally includes
 independent measurement noise sigma_y. Projection counts are logged.
@@ -52,7 +57,9 @@ restrictions. Since r_F+r_U>=r_R, the restoring rate must satisfy
 r_F>=-6.2, implying zeta>=8/(2*sqrt(6.2))≈1.606. The example uses
 r_F=-6 and zeta≈1.633; no validation constraints were bypassed.
 
-The two models use different internal price domains and time units.
+The models use distinct native price domains and time units. For the default
+step, the numerical signals are affine equivalents, but they are never
+converted inside the BM1 simulator; the two plots show their actual U values.
 The curves illustrate fixed, plausible but **not fitted** parameters;
 the stochastic bands are model-predicted, not empirical coverage guarantees.
 

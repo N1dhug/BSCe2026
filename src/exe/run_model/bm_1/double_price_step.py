@@ -3,6 +3,7 @@
 The state equation is simulated with Euler--Maruyama on an hourly time axis:
     dX = (D(X,U,B)-B)/C dt + sigma_x X(1-X) dW .
 The reported observation-demand interval includes independent sigma_y noise.
+Price U is used directly in [0,1]: 0.5 -> 0 -> 1 by default.
 This is a Monte Carlo illustration, not fitted parameters or a beta-mixture MLE.
 
 Run: python -m src.exe.run_model.bm_1.double_price_step
@@ -23,9 +24,9 @@ PARAMS={"alpha":3.0,"beta":3.0,"k":1.8,"Xi":0.60,"C":5.0,
 
 
 def run(*,hours=24,steps_per_hour=12,drop_hour=1.,increase_hour=12.,
-        price_before=0.,price_low=-1.,price_high=1.,baseline=.5,x0=.5,
+        price_before=.5,price_low=0.,price_high=1.,baseline=.5,x0=.5,
         samples=2000,show_paths=8,seed=12,params=None,output=OUTPUT,show=False):
-    """Simulate BM1 on a fixed double-step signed price, mapped to U_BM1=(U+1)/2."""
+    """Simulate BM1 directly in its native normalized price domain U in [0,1]."""
     p={**PARAMS,**(params or {})}
     if set(p)!=set(PARAMS): raise ValueError(f"BM1 parameters must be exactly {tuple(PARAMS)}.")
     for name,value in p.items():
@@ -43,9 +44,8 @@ def run(*,hours=24,steps_per_hour=12,drop_hour=1.,increase_hour=12.,
     if isinstance(show_paths,bool) or not isinstance(show_paths,(int,np.integer)) or not 0<=show_paths<=samples:
         raise ValueError("show_paths must be an integer in [0, samples].")
 
-    t,signed=schedule(hours,steps_per_hour,drop_hour,increase_hour,
-                      price_before,price_low,price_high)
-    price=.5*(signed+1.)
+    t,price=schedule(hours,steps_per_hour,drop_hour,increase_hour,
+                     price_before,price_low,price_high,bounds=(0.,1.))
     n=len(t)
     dt=1./steps_per_hour
     rng=np.random.default_rng(seed)
@@ -75,18 +75,19 @@ def run(*,hours=24,steps_per_hour=12,drop_hour=1.,increase_hour=12.,
     config={"model":"bm_1","hours":int(hours),"steps_per_hour":int(steps_per_hour),
             "drop_hour":float(drop_hour),"increase_hour":float(increase_hour),
             "price_before":float(price_before),"price_low":float(price_low),
-            "price_high":float(price_high),"baseline":float(baseline),
+            "price_high":float(price_high),"price_domain":[0.,1.],
+            "baseline":float(baseline),
             "initial_state":float(x0),"samples":int(samples),"seed":int(seed),
             "integrator":"projected Euler--Maruyama (hourly time units)",
             "projection_count":projections,"interval":"empirical 2.5/97.5% quantiles incl. sigma_y",
             "process_variance_coefficient":float(sigma**2),
             "process_variance_time_unit":"hour",
             "effective_state_variance_coefficient":"sigma_x^2 * X^2 * (1-X)^2"}
-    result=save(output,t,signed,price,baseline,expected,lower,upper,demand,
+    result=save(output,t,price,price,baseline,expected,lower,upper,demand,
                 params=p,configuration=config,extra={"mean_state":states.mean(axis=0)},
                 show_paths=show_paths,show=show)
     print(f"[BM1 double step] {result['plot']} | state projections={projections}")
-    return {"t":t,"signed_price":signed,"price":price,"expected":expected,
+    return {"t":t,"price":price,"expected":expected,
             "lower":lower,"upper":upper,"paths":demand,"state":states,"result":result}
 
 
@@ -96,8 +97,8 @@ def main():
     parser.add_argument("--steps-per-hour",type=int,default=12)
     parser.add_argument("--drop-hour",type=float,default=1.)
     parser.add_argument("--increase-hour",type=float,default=12.)
-    parser.add_argument("--price-before",type=float,default=0.)
-    parser.add_argument("--price-low",type=float,default=-1.)
+    parser.add_argument("--price-before",type=float,default=.5)
+    parser.add_argument("--price-low",type=float,default=0.)
     parser.add_argument("--price-high",type=float,default=1.)
     parser.add_argument("--baseline",type=float,default=.5)
     parser.add_argument("--x0",type=float,default=.5)
