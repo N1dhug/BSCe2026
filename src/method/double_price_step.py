@@ -1,7 +1,7 @@
 """Shared fixed-price-step schedule, visualization and result persistence.
 
-Numerical experiments use signed U in [-1,1]. BM1 maps it to [0,1],
-while WM4 keeps signed U. No fitting or historical data is involved.
+BM1 uses U in [0,1]; WM4 uses signed U in [-1,1]. No conversion is
+performed between model domains, and no historical fitting is involved.
 """
 from pathlib import Path
 import json
@@ -18,7 +18,7 @@ PROCESS_SIGMA = float(np.sqrt(PROCESS_VARIANCE))
 
 
 def schedule(hours=24, steps_per_hour=12, drop_hour=1., increase_hour=12.,
-             before=0., low=-1., high=1.):
+             before=0., low=-1., high=1., *, bounds=(-1.,1.)):
     """Piecewise-constant normalized price: neutral -> low -> high."""
     if isinstance(hours, bool) or not isinstance(hours, (int, np.integer)) or hours < 3:
         raise ValueError("hours must be an integer >= 3.")
@@ -28,27 +28,30 @@ def schedule(hours=24, steps_per_hour=12, drop_hour=1., increase_hour=12.,
     if not np.isfinite(values).all(): raise ValueError("Step times and prices must be finite.")
     if not 0. < drop_hour < increase_hour < hours:
         raise ValueError("Require 0 < drop_hour < increase_hour < hours.")
-    if not -1. <= low < before < high <= 1.:
-        raise ValueError("Require -1 <= low < before < high <= 1.")
+    limits=np.asarray(bounds,dtype=float)
+    if limits.shape!=(2,) or not np.isfinite(limits).all() or limits[0]>=limits[1]:
+        raise ValueError("bounds must be an increasing finite (low, high) pair.")
+    if not limits[0] <= low < before < high <= limits[1]:
+        raise ValueError(f"Require {limits[0]} <= low < before < high <= {limits[1]}.")
     t=np.arange(hours*steps_per_hour+1,dtype=float)/steps_per_hour
-    signed=np.where(t < drop_hour, before, np.where(t < increase_hour, low, high))
-    return t, signed
+    price=np.where(t < drop_hour, before, np.where(t < increase_hour, low, high))
+    return t, price
 
 
-def figure(t, signed, baseline, expected, lower, upper, paths, *, title, model_price=None,
-           drop_hour=1., increase_hour=12., show_paths=8, output=None, show=False):
+def figure(t, price, baseline, expected, lower, upper, paths, *, title, model_price=None,
+           drop_hour=1., increase_hour=12., price_domain=(-1.,1.), show_paths=8, output=None, show=False):
     """BM1-style smooth lines, example paths and an overlaid dashed price step."""
     t=np.asarray(t,dtype=float)
-    signed=np.asarray(signed,dtype=float)
+    price=np.asarray(price,dtype=float)
     expected=np.asarray(expected,dtype=float)
     lower,upper=np.asarray(lower,dtype=float),np.asarray(upper,dtype=float)
     baseline=np.broadcast_to(np.asarray(baseline,dtype=float),t.shape)
     paths=np.asarray(paths,dtype=float)
     if paths.ndim != 2 or paths.shape[1] != len(t):
         raise ValueError("paths must be an (n_paths, n_times) matrix.")
-    if any(v.shape != t.shape for v in (signed,expected,lower,upper,baseline)):
+    if any(v.shape != t.shape for v in (price,expected,lower,upper,baseline)):
         raise ValueError("Series must share the same time grid.")
-    if not np.all(np.isfinite(np.r_[t,signed,baseline,expected,lower,upper,paths.ravel()])):
+    if not np.all(np.isfinite(np.r_[t,price,baseline,expected,lower,upper,paths.ravel()])):
         raise ValueError("Plot inputs must be finite.")
     if not np.all(lower <= upper): raise ValueError("Invalid 95% demand interval.")
     if isinstance(show_paths,bool) or int(show_paths) != show_paths or show_paths < 0:
@@ -72,11 +75,14 @@ def figure(t, signed, baseline, expected, lower, upper, paths, *, title, model_p
     ax.set_title(title,pad=14)
 
     price_ax=ax.twinx()
-    price_ax.step(t,signed,where="post",color="0.32",lw=1.7,ls="--",
-                  label="Normalized signed price U")
-    price_ax.set_ylim(-1.25,1.25)
-    price_ax.set_yticks([-1.,0.,1.])
-    price_ax.set_ylabel("Signed normalized price U")
+    is_bm1=tuple(price_domain)==(0.,1.)
+    price_label="Normalized price U" if is_bm1 else "Signed normalized price U"
+    price_ax.step(t,price,where="post",color="0.32",lw=1.7,ls="--",
+                  label=price_label)
+    if is_bm1: price_ax.set_ylim(-.1,1.1)
+    else: price_ax.set_ylim(-1.25,1.25)
+    price_ax.set_yticks([0.,.5,1.] if is_bm1 else [-1.,0.,1.])
+    price_ax.set_ylabel(price_label)
     first,last=ax.get_legend_handles_labels()
     second,last_labels=price_ax.get_legend_handles_labels()
     fig.legend(first+second,last+last_labels,loc="upper right",
@@ -91,7 +97,7 @@ def figure(t, signed, baseline, expected, lower, upper, paths, *, title, model_p
     return fig
 
 
-def save(output, t, signed, model_price, baseline, expected, lower, upper,
+def save(output, t, price, model_price, baseline, expected, lower, upper,
          paths, *, params, configuration, extra=None, show_paths=8, show=False):
     """Write PNG, time-series CSV and parameters/configuration JSON."""
     output=Path(output)
@@ -107,18 +113,22 @@ def save(output, t, signed, model_price, baseline, expected, lower, upper,
            f"Fixed parameters | squared diffusion scale σ²={sigma**2:.3g}"
            f" | observation standard deviation={tau:g}{zeta}")
     filename=output/"double_price_step.png"
-    figure(t,signed,baseline,expected,lower,upper,paths,title=title,model_price=model_price,
+    price_domain=(0.,1.) if label=="bm_1" else (-1.,1.)
+    figure(t,price,baseline,expected,lower,upper,paths,title=title,model_price=model_price,
            drop_hour=configuration["drop_hour"],increase_hour=configuration["increase_hour"],
+           price_domain=price_domain,
            show_paths=show_paths,output=filename,show=show)
-    columns={"hour":t,"signed_price":signed,"model_price":model_price,
+    columns={"hour":t,"price":price,"model_price":model_price,
              "baseline":np.broadcast_to(baseline,np.shape(t)),
              "expected_demand":expected,"lower_95":lower,"upper_95":upper}
+    if label=="wm_4": columns["signed_price"]=price
     for i,path in enumerate(paths[:show_paths]):
         columns[f"sample_{i+1:02d}"]=path
     if extra:
         for name,values in extra.items(): columns[name]=values
     pd.DataFrame(columns).to_csv(output/"double_price_step.csv",index=False)
     metadata={"configuration":configuration,"parameters":params,
+              "price_domain":list(price_domain),
               "band":"Pointwise 95% observation-demand interval",
               "sample_curves":"Stochastic process paths without observation noise",
               "plot":str(filename)}

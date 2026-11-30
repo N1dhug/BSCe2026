@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.method.double_price_step import PROCESS_VARIANCE, PROCESS_SIGMA, schedule
+from src.method.double_price_step import PROCESS_VARIANCE, PROCESS_SIGMA, schedule, figure
 from src.exe.run_model.bm_1 import double_price_step as bm_exe
 from src.exe.run_model.wm_4 import double_price_step as wm_exe
 
@@ -67,7 +67,14 @@ def test_bm1_mc_step_reproducibility_and_normalized_price():
         b=bm_exe.run(**opts,output=dir2)
         np.testing.assert_array_equal(a["expected"],b["expected"])
         np.testing.assert_array_equal(a["paths"],b["paths"])
-        np.testing.assert_allclose(a["price"],(a["signed_price"]+1.)/2.)
+        # BM1/IM must use native U in [0, 1], not plot a signed price.
+        t=a["t"]
+        np.testing.assert_array_equal(a["price"][t<1.],np.full(np.count_nonzero(t<1.),.5))
+        np.testing.assert_array_equal(a["price"][(t>=1.)&(t<4.)],
+                                      np.zeros(np.count_nonzero((t>=1.)&(t<4.))))
+        np.testing.assert_array_equal(a["price"][t>=4.],
+                                      np.ones(np.count_nonzero(t>=4.)))
+        assert "signed_price" not in a
         assert np.all((a["state"]>=0.)&(a["state"]<=1.))
         assert np.all((a["price"]>=0.)&(a["price"]<=1.))
         assert np.all(a["lower"]<=a["upper"])
@@ -78,7 +85,13 @@ def test_bm1_mc_step_reproducibility_and_normalized_price():
         meta=json.loads((Path(dir1)/"double_price_step.json").read_text())
         assert meta["configuration"]["model"]=="bm_1"
         assert "projection_count" in meta["configuration"]
-        assert {"sample_01","mean_state"} <= set(pd.read_csv(Path(dir1)/"double_price_step.csv").columns)
+        assert meta["configuration"]["price_domain"]==[0.,1.]
+        assert meta["price_domain"]==[0.,1.]
+        csv=pd.read_csv(Path(dir1)/"double_price_step.csv")
+        assert {"sample_01","mean_state","price","model_price"} <= set(csv.columns)
+        assert "signed_price" not in csv.columns
+        np.testing.assert_array_equal(csv["price"].to_numpy(),a["price"])
+        np.testing.assert_array_equal(csv["model_price"].to_numpy(),a["price"])
 
 
 def test_reject_invalid_parameters_and_path_counts():
@@ -91,6 +104,10 @@ def test_reject_invalid_parameters_and_path_counts():
             bm_exe.run(params={**bm_exe.PARAMS,"Xi":3.},output=output)
         with pytest.raises(ValueError):
             bm_exe.run(show_paths=-1,output=output)
+        with pytest.raises(ValueError,match=r"0.0 <= low"):
+            bm_exe.run(price_low=-.1,output=output)
+        with pytest.raises(ValueError,match=r"high <= 1.0"):
+            bm_exe.run(price_high=1.1,output=output)
 
 
 def test_matching_process_variance_coefficients_and_units():
@@ -121,3 +138,23 @@ def test_wm4_default_price_step_has_obvious_bidirectional_effect():
     assert min(after_increase)<baseline-.20
     assert max(after_drop)-min(after_increase)>.40
     assert v["result"]["metadata"]["configuration"]["process_variance_coefficient"]==pytest.approx(.18)
+
+
+def test_bm1_plot_has_unsigned_price_axis_and_native_values():
+    import matplotlib.pyplot as plt
+    t,price=schedule(hours=8,steps_per_hour=4,drop_hour=1.,increase_hour=4.,
+                     before=.5,low=0.,high=1.,bounds=(0.,1.))
+    signal=np.full(len(t),.5)
+    fig=figure(t,price,.5,signal,signal-.1,signal+.1,
+               np.broadcast_to(signal,(2,len(t))),title="IM native price",
+               drop_hour=1.,increase_hour=4.,price_domain=(0.,1.))
+    try:
+        right=fig.axes[1]
+        assert right.get_ylabel()=="Normalized price U"
+        assert right.get_legend_handles_labels()[1]==["Normalized price U"]
+        np.testing.assert_array_equal(right.get_yticks(),[0.,.5,1.])
+        np.testing.assert_array_equal(right.lines[0].get_ydata(),price)
+        assert min(right.get_ylim())<0.
+        assert max(right.get_ylim())>1.
+    finally:
+        plt.close(fig)
