@@ -12,6 +12,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+# Shared squared diffusion scale; the models retain different states/time units.
+PROCESS_VARIANCE = 0.18
+PROCESS_SIGMA = float(np.sqrt(PROCESS_VARIANCE))
+
 
 def schedule(hours=24, steps_per_hour=12, drop_hour=1., increase_hour=12.,
              before=0., low=-1., high=1.):
