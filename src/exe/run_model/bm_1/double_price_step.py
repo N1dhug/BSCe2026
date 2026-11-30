@@ -12,14 +12,14 @@ from pathlib import Path
 import numpy as np
 
 from src.model.bm_1 import bm_1
-from src.method.double_price_step import schedule, save
+from src.method.double_price_step import PROCESS_SIGMA, PROCESS_VARIANCE, schedule, save
 from src.params.bm_1_fixed_beta import bm_1_fixed_beta_params
 
 
 ROOT=Path(__file__).resolve().parents[4]
 OUTPUT=ROOT/"files"/"output"/"bm_1"/"double_price_step"
 PARAMS={"alpha":3.0,"beta":3.0,"k":1.8,"Xi":0.60,"C":5.0,
-        "sigma_x":0.18,"sigma_y":0.02}
+        "sigma_x":PROCESS_SIGMA,"sigma_y":0.02}
 
 
 def run(*,hours=24,steps_per_hour=12,drop_hour=1.,increase_hour=12.,
@@ -78,7 +78,10 @@ def run(*,hours=24,steps_per_hour=12,drop_hour=1.,increase_hour=12.,
             "price_high":float(price_high),"baseline":float(baseline),
             "initial_state":float(x0),"samples":int(samples),"seed":int(seed),
             "integrator":"projected Euler--Maruyama (hourly time units)",
-            "projection_count":projections,"interval":"empirical 2.5/97.5% quantiles incl. sigma_y"}
+            "projection_count":projections,"interval":"empirical 2.5/97.5% quantiles incl. sigma_y",
+            "process_variance_coefficient":float(sigma**2),
+            "process_variance_time_unit":"hour",
+            "effective_state_variance_coefficient":"sigma_x^2 * X^2 * (1-X)^2"}
     result=save(output,t,signed,price,baseline,expected,lower,upper,demand,
                 params=p,configuration=config,extra={"mean_state":states.mean(axis=0)},
                 show_paths=show_paths,show=show)
@@ -102,7 +105,7 @@ def main():
     parser.add_argument("--show-paths",type=int,default=8)
     parser.add_argument("--seed",type=int,default=12)
     for name,default in (("alpha",3.),("beta",3.),("response-k",1.8),
-                         ("xi",.6),("capacity",5.),("sigma-x",.18),("sigma-y",.02)):
+                         ("xi",.6),("capacity",5.),("sigma-x",PROCESS_SIGMA),("sigma-y",.02)):
         parser.add_argument("--"+name,type=float,default=default)
     parser.add_argument("--output",type=Path,default=OUTPUT)
     parser.add_argument("--show",action="store_true")
