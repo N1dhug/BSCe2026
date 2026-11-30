@@ -8,6 +8,8 @@ REPORT_MODULES = (
     "src.exe.data.weeks_overview",
     "src.exe.run_model.bm_1.evaluate_fixed_beta_samples",
     "src.exe.run_model.bm_1.fit_single_day",
+    "src.exe.run_model.bm_1.double_price_step",
+    "src.exe.run_model.wm_4.double_price_step",
     "src.exe.run_model.wm_4.fit_single_day",
     "src.exe.run_model.wm_4.fit_moving_horizon_diffusion",
     "src.exe.run_model.wm_4.plot_baseline_moving_horizon_quality",

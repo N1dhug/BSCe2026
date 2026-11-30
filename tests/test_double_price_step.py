@@ -1,0 +1,89 @@
+"""Fixed-price stochastic step simulations for BM1 and WM4 (synthetic only)."""
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import numpy as np
+import pandas as pd
+import pytest
+
+from src.method.double_price_step import schedule
+from src.exe.run_model.bm_1 import double_price_step as bm_exe
+from src.exe.run_model.wm_4 import double_price_step as wm_exe
+
+
+def test_price_schedule_matches_drop_then_increase():
+    t,u=schedule(8,4,1.,4.)
+    assert t.size==33
+    assert u[t<1].min()==u[t<1].max()==0.
+    assert u[(t>=1)&(t<4)].min()==u[(t>=1)&(t<4)].max()==-1.
+    assert u[t>=4].min()==u[t>=4].max()==1.
+    for opts in ({"drop_hour":4.,"increase_hour":3.},
+                 {"low":.2},{"high":1.01},{"hours":1}):
+        with pytest.raises(ValueError): schedule(8,4,**opts)
+
+
+def test_wm4_stochastic_euler_matches_deterministic_mean_and_covariance():
+    with TemporaryDirectory() as output:
+        outcome=wm_exe.run(hours=8,steps_per_hour=6,drop_hour=1.,increase_hour=4.,
+                           samples=350,show_paths=3,seed=8,output=output)
+        t=outcome["t"]
+        assert outcome["paths"].shape==(350,len(t))
+        assert np.all(np.isfinite(outcome["paths"]))
+        assert np.all(outcome["lower"]<=outcome["upper"])
+        assert abs(outcome["expected"][0]-.5)<1e-12
+        assert np.max(outcome["expected"][(t>=1.5)&(t<4.)])>.5
+        assert np.isclose(outcome["expected"][-1],outcome["state"]["I"][-1])
+        np.testing.assert_allclose(outcome["price"],outcome["state"]["U"])
+        assert outcome["covariance"][0,1,1]==0.
+        assert np.all(np.linalg.eigvalsh(outcome["covariance"])>=-1e-12)
+        assert np.max(np.abs(outcome["paths"].mean(axis=0)-outcome["expected"]))<.08
+        data=pd.read_csv(Path(output)/"double_price_step.csv")
+        assert {"hour","mean_F","mean_R","std_demand","sample_01"} <= set(data.columns)
+        assert (Path(output)/"double_price_step.png").exists()
+        meta=json.loads((Path(output)/"double_price_step.json").read_text())
+        assert meta["configuration"]["model"]=="wm_4"
+        assert meta["configuration"]["damping_ratio"]==pytest.approx(.989949,abs=1e-5)
+
+
+def test_wm4_zero_noise_is_exactly_deterministic():
+    p={**wm_exe.PARAMS,"sigma":0.,"tau":0.}
+    with TemporaryDirectory() as output:
+        response=wm_exe.run(hours=6,steps_per_hour=4,drop_hour=1.,increase_hour=3.,
+                            samples=20,show_paths=0,params=p,output=output)
+    np.testing.assert_allclose(response["paths"],response["expected"][None,:],
+                               atol=1e-12,rtol=0.)
+    np.testing.assert_allclose(response["lower"],response["expected"])
+    np.testing.assert_allclose(response["upper"],response["expected"])
+
+
+def test_bm1_mc_step_reproducibility_and_normalized_price():
+    with TemporaryDirectory() as dir1, TemporaryDirectory() as dir2:
+        opts={"hours":8,"steps_per_hour":6,"drop_hour":1.,"increase_hour":4.,
+              "samples":300,"show_paths":2,"seed":5}
+        a=bm_exe.run(**opts,output=dir1)
+        b=bm_exe.run(**opts,output=dir2)
+        np.testing.assert_array_equal(a["expected"],b["expected"])
+        np.testing.assert_array_equal(a["paths"],b["paths"])
+        np.testing.assert_allclose(a["price"],(a["signed_price"]+1.)/2.)
+        assert np.all((a["state"]>=0.)&(a["state"]<=1.))
+        assert np.all((a["price"]>=0.)&(a["price"]<=1.))
+        assert np.all(a["lower"]<=a["upper"])
+        assert a["expected"][0]==pytest.approx(.5)
+        assert a["expected"][12] > a["expected"][0] # response to a price decrease
+        assert a["expected"][-1]<a["expected"][24]  # response to a price increase
+        meta=json.loads((Path(dir1)/"double_price_step.json").read_text())
+        assert meta["configuration"]["model"]=="bm_1"
+        assert "projection_count" in meta["configuration"]
+        assert {"sample_01","mean_state"} <= set(pd.read_csv(Path(dir1)/"double_price_step.csv").columns)
+
+
+def test_reject_invalid_parameters_and_path_counts():
+    with TemporaryDirectory() as output:
+        with pytest.raises(ValueError):
+            wm_exe.run(params={**wm_exe.PARAMS,"r_R":-.1},output=output)
+        with pytest.raises(ValueError):
+            wm_exe.run(samples=0,output=output)
+        with pytest.raises(ValueError):
+            bm_exe.run(params={**bm_exe.PARAMS,"Xi":3.},output=output)
+        with pytest.raises(ValueError):
+            bm_exe.run(show_paths=-1,output=output)
