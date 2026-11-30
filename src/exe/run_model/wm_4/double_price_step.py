@@ -20,10 +20,14 @@ from src.validation.model.wm_4 import wm_4_validation
 ROOT=Path(__file__).resolve().parents[4]
 OUTPUT=ROOT/"files"/"output"/"wm_4"/"double_price_step"
 # Admissible coefficients: r_F+r_U>=r_R, r_F<=r_U<=0 and r_F,r_R<0.
-# For r_F=-0.4225, omega_n=0.65/day and r_R=-0.845, so zeta=0.65.
-# r_U=-0.4 approaches the maximum admissible magnitude while preserving
-# r_F+r_U>=r_R (-0.8225 >= -0.845), yielding a clear two-sided price response.
-PARAMS={"r_F":-.4225,"r_U":-.4,"r_R":-.845,"sigma":PROCESS_SIGMA,"tau":.02}
+# Faster, representative consumer-response rates; units are inverse days.
+# r_F=-6, r_U=-1.8, r_R=-8 satisfy the WM4 structural restrictions:
+# r_F <= r_U <= 0 and r_F+r_U=-7.8 >= r_R=-8.
+# They give a strongly visible response over hours. The damping ratio is
+# zeta=8/(2*sqrt(6))=1.633 (overdamped), not the earlier 0.65.
+# Under the original model bounds, r_R=-8 and r_U=-1.8 cannot yield
+# zeta=0.65: admissibility requires r_F>=-6.2.
+PARAMS={"r_F":-6.0,"r_U":-1.8,"r_R":-8.0,"sigma":PROCESS_SIGMA,"tau":.02}
 
 
 def run(*,hours=24,steps_per_hour=12,drop_hour=1.,increase_hour=12.,
@@ -85,6 +89,8 @@ def run(*,hours=24,steps_per_hour=12,drop_hour=1.,increase_hour=12.,
             "F0":float(initial[0]),"R0":float(initial[1]),
             "samples":int(samples),"seed":int(seed),
             "damping_ratio":float(-r[2]/(2.*np.sqrt(-r[0]))),
+            "damping_regime":"overdamped" if -r[2]>2.*np.sqrt(-r[0]) else
+                             ("critical" if np.isclose(-r[2],2.*np.sqrt(-r[0])) else "underdamped"),
             "process_variance_coefficient":float(p["sigma"]**2),
             "process_variance_time_unit":"day",
             "price_equilibrium_gain":float(-r[1]/r[0]),

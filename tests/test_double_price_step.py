@@ -42,9 +42,10 @@ def test_wm4_stochastic_euler_matches_deterministic_mean_and_covariance():
         assert (Path(output)/"double_price_step.png").exists()
         meta=json.loads((Path(output)/"double_price_step.json").read_text())
         assert meta["configuration"]["model"]=="wm_4"
-        assert meta["configuration"]["damping_ratio"]==pytest.approx(.65,abs=1e-12)
+        assert meta["configuration"]["damping_ratio"]==pytest.approx(8/(2*np.sqrt(6)),abs=1e-12)
+        assert meta["configuration"]["damping_regime"]=="overdamped"
         assert meta["configuration"]["process_variance_coefficient"]==pytest.approx(.18)
-        assert meta["configuration"]["price_equilibrium_gain"]==pytest.approx(-.4/.4225)
+        assert meta["configuration"]["price_equilibrium_gain"]==pytest.approx(-1.8/6.0)
 
 
 def test_wm4_zero_noise_is_exactly_deterministic():
@@ -72,7 +73,8 @@ def test_bm1_mc_step_reproducibility_and_normalized_price():
         assert np.all(a["lower"]<=a["upper"])
         assert a["expected"][0]==pytest.approx(.5)
         assert a["expected"][12] > a["expected"][0] # response to a price decrease
-        assert a["expected"][24]<a["expected"][23] # immediate drop when price increases\n        assert a["expected"][-1]>a["expected"][24]  # relaxation back toward baseline
+        assert a["expected"][24]<a["expected"][23] # immediate drop when price increases
+        assert a["expected"][-1]>a["expected"][24]  # recovery toward baseline after the downward excursion
         meta=json.loads((Path(dir1)/"double_price_step.json").read_text())
         assert meta["configuration"]["model"]=="bm_1"
         assert "projection_count" in meta["configuration"]
@@ -98,7 +100,11 @@ def test_matching_process_variance_coefficients_and_units():
     assert bm_exe.PARAMS["sigma_x"]==pytest.approx(PROCESS_SIGMA)
     assert wm_exe.PARAMS["sigma"]==pytest.approx(PROCESS_SIGMA)
     r=np.array([wm_exe.PARAMS[name] for name in ("r_F","r_U","r_R")])
-    assert -r[2]/(2*np.sqrt(-r[0]))==pytest.approx(.65,abs=1e-12)
+    assert 5<=-r[0]<=10
+    assert 5<=-r[2]<=10
+    assert 1<=-r[1]<=2
+    assert -r[2]/(2*np.sqrt(-r[0]))==pytest.approx(8/(2*np.sqrt(6)),abs=1e-12)
+    assert -r[2]/(2*np.sqrt(-r[0]))>1.0
     assert r[0] <= r[1] <= 0
     assert r[0]+r[1] >= r[2]
 
@@ -111,7 +117,7 @@ def test_wm4_default_price_step_has_obvious_bidirectional_effect():
     baseline=.5
     after_drop=v["expected"][(t>=2.)&(t<12.)]
     after_increase=v["expected"][(t>16.)&(t<=24.)]
-    assert max(after_drop)>baseline+.12
-    assert min(after_increase)<baseline-.06
-    assert max(after_drop)-min(after_increase)>.20
+    assert max(after_drop)>baseline+.18
+    assert min(after_increase)<baseline-.20
+    assert max(after_drop)-min(after_increase)>.40
     assert v["result"]["metadata"]["configuration"]["process_variance_coefficient"]==pytest.approx(.18)
