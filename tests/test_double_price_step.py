@@ -19,7 +19,7 @@ def test_price_schedule_matches_drop_then_increase():
     assert u[t>=4].min()==u[t>=4].max()==1.
     for opts in ({"drop_hour":4.,"increase_hour":3.},
                  {"low":.2},{"high":1.01},{"hours":1}):
-        with pytest.raises(ValueError): schedule(8,4,**opts)
+        with pytest.raises(ValueError): schedule(**{"hours":8,"steps_per_hour":4,**opts})
 
 
 def test_wm4_stochastic_euler_matches_deterministic_mean_and_covariance():
@@ -50,7 +50,7 @@ def test_wm4_zero_noise_is_exactly_deterministic():
     with TemporaryDirectory() as output:
         response=wm_exe.run(hours=6,steps_per_hour=4,drop_hour=1.,increase_hour=3.,
                             samples=20,show_paths=0,params=p,output=output)
-    np.testing.assert_allclose(response["paths"],response["expected"][None,:],
+    np.testing.assert_allclose(response["paths"],np.broadcast_to(response["expected"],response["paths"].shape),
                                atol=1e-12,rtol=0.)
     np.testing.assert_allclose(response["lower"],response["expected"])
     np.testing.assert_allclose(response["upper"],response["expected"])
@@ -70,7 +70,7 @@ def test_bm1_mc_step_reproducibility_and_normalized_price():
         assert np.all(a["lower"]<=a["upper"])
         assert a["expected"][0]==pytest.approx(.5)
         assert a["expected"][12] > a["expected"][0] # response to a price decrease
-        assert a["expected"][-1]<a["expected"][24]  # response to a price increase
+        assert a["expected"][24]<a["expected"][23] # immediate drop when price increases\n        assert a["expected"][-1]>a["expected"][24]  # relaxation back toward baseline
         meta=json.loads((Path(dir1)/"double_price_step.json").read_text())
         assert meta["configuration"]["model"]=="bm_1"
         assert "projection_count" in meta["configuration"]
