@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.method.double_price_step import schedule
+from src.method.double_price_step import PROCESS_VARIANCE, PROCESS_SIGMA, schedule
 from src.exe.run_model.bm_1 import double_price_step as bm_exe
 from src.exe.run_model.wm_4 import double_price_step as wm_exe
 
@@ -42,7 +42,9 @@ def test_wm4_stochastic_euler_matches_deterministic_mean_and_covariance():
         assert (Path(output)/"double_price_step.png").exists()
         meta=json.loads((Path(output)/"double_price_step.json").read_text())
         assert meta["configuration"]["model"]=="wm_4"
-        assert meta["configuration"]["damping_ratio"]==pytest.approx(.989949,abs=1e-5)
+        assert meta["configuration"]["damping_ratio"]==pytest.approx(.65,abs=1e-12)
+        assert meta["configuration"]["process_variance_coefficient"]==pytest.approx(.18)
+        assert meta["configuration"]["price_equilibrium_gain"]==pytest.approx(-.4/.4225)
 
 
 def test_wm4_zero_noise_is_exactly_deterministic():
@@ -87,3 +89,29 @@ def test_reject_invalid_parameters_and_path_counts():
             bm_exe.run(params={**bm_exe.PARAMS,"Xi":3.},output=output)
         with pytest.raises(ValueError):
             bm_exe.run(show_paths=-1,output=output)
+
+
+def test_matching_process_variance_coefficients_and_units():
+    """Equal squared diffusion coefficients are not equal physical state variances."""
+    assert PROCESS_VARIANCE==pytest.approx(.18)
+    assert PROCESS_SIGMA**2==pytest.approx(.18)
+    assert bm_exe.PARAMS["sigma_x"]==pytest.approx(PROCESS_SIGMA)
+    assert wm_exe.PARAMS["sigma"]==pytest.approx(PROCESS_SIGMA)
+    r=np.array([wm_exe.PARAMS[name] for name in ("r_F","r_U","r_R")])
+    assert -r[2]/(2*np.sqrt(-r[0]))==pytest.approx(.65,abs=1e-12)
+    assert r[0] <= r[1] <= 0
+    assert r[0]+r[1] >= r[2]
+
+
+def test_wm4_default_price_step_has_obvious_bidirectional_effect():
+    """Demand rises above baseline after the drop and falls below after the rise."""
+    with TemporaryDirectory() as output:
+        v=wm_exe.run(samples=12,show_paths=0,output=output)
+    t=v["t"]
+    baseline=.5
+    after_drop=v["expected"][(t>=2.)&(t<12.)]
+    after_increase=v["expected"][(t>16.)&(t<=24.)]
+    assert max(after_drop)>baseline+.12
+    assert min(after_increase)<baseline-.06
+    assert max(after_drop)-min(after_increase)>.20
+    assert v["result"]["metadata"]["configuration"]["process_variance_coefficient"]==pytest.approx(.18)

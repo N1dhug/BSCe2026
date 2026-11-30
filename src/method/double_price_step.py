@@ -95,9 +95,13 @@ def save(output, t, signed, model_price, baseline, expected, lower, upper,
     label=configuration["model"]
     sigma=float(params["sigma_x"] if label=="bm_1" else params["sigma"])
     tau=float(params["sigma_y"] if label=="bm_1" else params["tau"])
-    title=(f"{label.upper()} stochastic double price step | drop at {configuration['drop_hour']:g} h, "
+    model_name="ARM / WM4" if label=="wm_4" else "BM1"
+    zeta=(f" | damping ratio ζ={configuration['damping_ratio']:.2f}" 
+          if "damping_ratio" in configuration else "")
+    title=(f"{model_name} stochastic double price step | drop at {configuration['drop_hour']:g} h, "
            f"increase at {configuration['increase_hour']:g} h\n"
-           f"Fixed parameters | process sigma={sigma:g}, observation tau={tau:g}")
+           f"Fixed parameters | squared diffusion scale σ²={sigma**2:.3g}"
+           f" | observation standard deviation={tau:g}{zeta}")
     filename=output/"double_price_step.png"
     figure(t,signed,baseline,expected,lower,upper,paths,title=title,model_price=model_price,
            drop_hour=configuration["drop_hour"],increase_hour=configuration["increase_hour"],

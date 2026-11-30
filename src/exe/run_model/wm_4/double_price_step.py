@@ -13,15 +13,17 @@ import numpy as np
 from scipy.stats import norm
 
 from src.model.wm_4 import wm_4
-from src.method.double_price_step import schedule, save
+from src.method.double_price_step import PROCESS_SIGMA, PROCESS_VARIANCE, schedule, save
 from src.validation.model.wm_4 import wm_4_validation
 
 
 ROOT=Path(__file__).resolve().parents[4]
 OUTPUT=ROOT/"files"/"output"/"wm_4"/"double_price_step"
 # Admissible coefficients: r_F+r_U>=r_R, r_F<=r_U<=0 and r_F,r_R<0.
-# Damping ratio = -r_R/(2*sqrt(-r_F)) = 0.98995 (near critical).
-PARAMS={"r_F":-2.0,"r_U":-.5,"r_R":-2.8,"sigma":.35,"tau":.02}
+# For r_F=-0.4225, omega_n=0.65/day and r_R=-0.845, so zeta=0.65.
+# r_U=-0.4 approaches the maximum admissible magnitude while preserving
+# r_F+r_U>=r_R (-0.8225 >= -0.845), yielding a clear two-sided price response.
+PARAMS={"r_F":-.4225,"r_U":-.4,"r_R":-.845,"sigma":PROCESS_SIGMA,"tau":.02}
 
 
 def run(*,hours=24,steps_per_hour=12,drop_hour=1.,increase_hour=12.,
@@ -83,6 +85,9 @@ def run(*,hours=24,steps_per_hour=12,drop_hour=1.,increase_hour=12.,
             "F0":float(initial[0]),"R0":float(initial[1]),
             "samples":int(samples),"seed":int(seed),
             "damping_ratio":float(-r[2]/(2.*np.sqrt(-r[0]))),
+            "process_variance_coefficient":float(p["sigma"]**2),
+            "process_variance_time_unit":"day",
+            "price_equilibrium_gain":float(-r[1]/r[0]),
             "integrator":"Euler discretization of WM4 drift (time in days)",
             "interval":"analytic Gaussian 95% band incl. tau"}
     result=save(output,t,signed,signed,baseline,expected,lower,upper,sample_demand,
@@ -110,7 +115,8 @@ def main():
     parser.add_argument("--samples",type=int,default=2000)
     parser.add_argument("--show-paths",type=int,default=8)
     parser.add_argument("--seed",type=int,default=12)
-    for name,value in (("r-F",-2.),("r-U",-.5),("r-R",-2.8),("sigma",.35),("tau",.02)):
+    for name,value in (("r-F",PARAMS["r_F"]),("r-U",PARAMS["r_U"]),("r-R",PARAMS["r_R"]),
+                       ("sigma",PARAMS["sigma"]),("tau",PARAMS["tau"])):
         parser.add_argument("--"+name,type=float,default=value)
     parser.add_argument("--output",type=Path,default=OUTPUT)
     parser.add_argument("--show",action="store_true")
